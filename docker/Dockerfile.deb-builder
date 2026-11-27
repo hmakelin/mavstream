@@ -1,0 +1,27 @@
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN dpkg --add-architecture arm64 \
+    && apt-get update \
+    && apt-get install --no-install-recommends -y \
+        build-essential \
+        crossbuild-essential-arm64 \
+        debhelper \
+        dpkg-dev \
+        gstreamer1.0-plugins-base \
+        gstreamer1.0-plugins-good \
+        meson \
+        ninja-build \
+        pkgconf \
+        libglib2.0-dev \
+        libglib2.0-dev:arm64 \
+        libgstreamer1.0-dev \
+        libgstreamer1.0-dev:arm64 \
+        libgstreamer-plugins-base1.0-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY docker/build-packages.sh /usr/local/bin/build-packages
+RUN chmod 0755 /usr/local/bin/build-packages
+
+ENTRYPOINT ["/usr/local/bin/build-packages"]

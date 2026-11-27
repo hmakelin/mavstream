@@ -177,23 +177,38 @@ meson install -C build
 ## Debian Packaging
 
 The repository includes a `debian/` directory for building a Debian package for
-the plugin.
+the plugin. To build packages for both amd64 and arm64 without installing the
+build dependencies on the host, install Docker and run:
 
-Install the packaging prerequisites:
+```sh
+sh docker/build-debs.sh
+```
+
+The first run builds a Debian Bookworm builder image and may take a few minutes.
+The resulting `.deb` files are written to `dist/deb/`. The arm64 package is
+cross-compiled, so its tests are skipped; the amd64 package tests run normally.
+To choose a different output directory, pass it as the first argument:
+
+```sh
+sh docker/build-debs.sh /path/to/output
+```
+
+To build only for the host architecture without Docker, install the packaging
+prerequisites:
 
 ```sh
 sudo apt install build-essential debhelper devscripts dpkg-dev meson ninja-build \
-  pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+  pkg-config \
+  libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
 ```
 
-Build the package from the repository root:
+Then build from the repository root:
 
 ```sh
 dpkg-buildpackage -us -uc -b
 ```
 
-That produces a `gstreamer1.0-mavstream` binary package in the parent
-directory, alongside the usual `.buildinfo` and `.changes` files.
+That produces a `gstreamer1.0-mavstream` binary package in the parent directory.
 
 ## License
 

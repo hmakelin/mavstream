@@ -1,0 +1,6 @@
+.git
+/build
+/obj-*/
+/dist
+**/*.o
+**/*.so
