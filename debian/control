@@ -1,0 +1,27 @@
+Source: mavstream
+Section: libs
+Priority: optional
+Maintainer: Harri Makelin <hmakelin@protonmail.com>
+Rules-Requires-Root: no
+Build-Depends:
+ debhelper-compat (= 13),
+ libglib2.0-dev,
+ libgstreamer-plugins-base1.0-dev,
+ libgstreamer1.0-dev,
+ meson,
+ ninja-build,
+ pkgconf
+Standards-Version: 4.7.0
+
+Package: gstreamer1.0-mavstream
+Architecture: linux-any
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends}
+Description: MAVLink transport and processing plugin for GStreamer
+ This package installs the mavstream GStreamer plugin collection.
+ .
+ It provides MAVLink-oriented elements for transport ingress and egress,
+ standalone stream parsing, filtering, demultiplexing, and basic statistics.
+ The installed plugin exports elements including mavsrc, mavparse, mavsink,
+ mavfilter, mavdemux, mavmux, and mavstats.

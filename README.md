@@ -1,0 +1,200 @@
+# mavstream
+
+`mavstream` is a standalone GStreamer plugin package built with Meson and Ninja.
+
+`mavstream` provides MAVLink framing, validation, transport, filtering, routing,
+and statistics. It is an independent GStreamer plugin package focused on MAVLink
+protocol and transport; application-specific interpretation of MAVLink messages
+is outside its scope.
+
+## Implemented Elements
+
+- `mavsrc` receives MAVLink over UDP, TCP client/server, and serial transports.
+  It validates MAVLink v1/v2 framing and checksums and outputs
+  `application/x-mavlink` frames.
+- `mavparse` converts arbitrary raw byte streams into validated MAVLink frames
+  independently of transport.
+- `mavsink` sends `application/x-mavlink` buffers over UDP, TCP client/server,
+  and serial transports without changing frame bytes.
+- `mavfilter` filters by message ID, system ID, and component ID. Explicit drop
+  rules override allow rules.
+- `mavdemux` routes frames to dynamic source pads by message ID, system ID, or
+  component ID.
+- `mavmux` combines complete MAVLink frames from request sink pads onto one
+  output stream without changing individual frame bytes.
+- `mavstats` passes frames through unchanged and exposes aggregate frame and
+  distinct-header-field counts through its `stats` property.
+
+The public frame contract is one complete, validated MAVLink frame per
+`application/x-mavlink` buffer.
+
+## Follow-Up Work
+
+These are optional extensions or hardening tasks, not missing elements from the
+current target:
+
+- Add CRC-extra support for MAVLink dialects beyond the bundled common dialect
+  and cryptographic verification of MAVLink 2 signatures.
+- Extend serial configuration with parity, stop bits, and flow control.
+- Refine reconnect and error policies, and decide whether to expose transport
+  timestamps or other metadata.
+- Consider TCP-server recovery controls and optional validation of outgoing
+  frames in `mavsink`.
+
+## Prerequisites
+
+- Meson
+- Ninja
+- A C toolchain
+- GStreamer 1.22+ development packages
+
+On Debian or Ubuntu-like systems, that usually means packages similar to:
+
+```sh
+sudo apt install build-essential meson ninja-build pkg-config \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+```
+
+## Build
+
+```sh
+meson setup build
+meson compile -C build
+```
+
+## Run In A Development Environment
+
+```sh
+meson devenv -C build
+gst-inspect-1.0 mavstream
+gst-inspect-1.0 mavsrc
+gst-inspect-1.0 mavparse
+gst-inspect-1.0 mavsink
+gst-inspect-1.0 mavfilter
+gst-inspect-1.0 mavdemux
+gst-inspect-1.0 mavmux
+```
+
+## Examples
+
+Filter a MAVLink stream down to a few message ids and drop one noisy system id:
+
+```sh
+gst-launch-1.0 \
+  mavsrc transport=udp address=0.0.0.0 port=14550 ! \
+  mavfilter allow-msgids=0,30,33 drop-sysids=255 ! \
+  fakesink
+```
+
+Parse a raw byte stream into validated MAVLink frames before downstream routing:
+
+```sh
+gst-launch-1.0 \
+  filesrc location=raw-mavlink.bin ! \
+  mavparse ! \
+  mavstats ! \
+  fakesink
+```
+
+Combine MAVLink sources and send the merged stream through one UDP sink:
+
+```sh
+gst-launch-1.0 \
+  mavsrc transport=udp address=0.0.0.0 port=14550 ! queue ! mux.sink_0 \
+  mavsrc transport=udp address=0.0.0.0 port=14551 ! queue ! mux.sink_1 \
+  mavmux name=mux ! mavsink transport=udp host=127.0.0.1 port=14560
+```
+
+`mavmux` interleaves complete input buffers as they arrive. It does not decode or
+combine MAVLink payloads, and it does not guarantee a global ordering between
+independent inputs. Inputs must negotiate identical caps and time segments. EOS
+is sent downstream after all requested input pads reach EOS. Put a `queue` on
+each branch so a slow source does not block the others.
+
+Write validated MAVLink frames out over UDP:
+
+```sh
+gst-launch-1.0 \
+  filesrc location=frames.mavlink ! \
+  application/x-mavlink ! \
+  mavsink transport=udp host=127.0.0.1 port=14550
+```
+
+Serve validated MAVLink frames to TCP clients:
+
+```sh
+gst-launch-1.0 \
+  filesrc location=frames.mavlink ! \
+  application/x-mavlink ! \
+  mavsink transport=tcp-server address=0.0.0.0 port=14550
+```
+
+`mavsink transport=tcp-server` uses GStreamer's `tcpserversink`, so multiple
+clients can connect over time and receive future buffers once the server has
+registered them. Late-joining clients are not guaranteed to see data that was
+already pushed before they connected.
+
+`mavdemux` creates dynamic source pads, so applications need to handle the
+`pad-added` signal and link pads as they appear. A small C example for routing
+by system id looks like this:
+
+```c
+static void
+on_demux_pad_added (GstElement *demux, GstPad *new_pad, gpointer user_data)
+{
+  GstElement *sink = GST_ELEMENT (user_data);
+  GstPad *sink_pad;
+  gchar *pad_name;
+
+  (void) demux;
+
+  pad_name = gst_pad_get_name (new_pad);
+  if (g_strcmp0 (pad_name, "src_sysid_42") != 0) {
+    g_free (pad_name);
+    return;
+  }
+
+  sink_pad = gst_element_get_static_pad (sink, "sink");
+  if (!gst_pad_is_linked (sink_pad)) {
+    gst_pad_link (new_pad, sink_pad);
+  }
+
+  gst_object_unref (sink_pad);
+  g_free (pad_name);
+}
+
+/* ... build pipeline ... */
+g_object_set (demux, "split-by", 1 /* sysid */, NULL);
+g_signal_connect (demux, "pad-added", G_CALLBACK (on_demux_pad_added), sink);
+```
+
+## Install
+
+```sh
+meson install -C build
+```
+
+## Debian Packaging
+
+The repository includes a `debian/` directory for building a Debian package for
+the plugin.
+
+Install the packaging prerequisites:
+
+```sh
+sudo apt install build-essential debhelper devscripts dpkg-dev meson ninja-build \
+  pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+```
+
+Build the package from the repository root:
+
+```sh
+dpkg-buildpackage -us -uc -b
+```
+
+That produces a `gstreamer1.0-mavstream` binary package in the parent
+directory, alongside the usual `.buildinfo` and `.changes` files.
+
+## License
+
+This repository is licensed under the MIT License.

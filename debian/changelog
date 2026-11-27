@@ -1,0 +1,8 @@
+mavstream (1.0.0) unstable; urgency=medium
+
+  * Initial 1.0.0 release of the MAVLink GStreamer plugin collection.
+  * Provide MAVLink transport, parsing, filtering, demultiplexing, multiplexing,
+    and statistics through mavsrc, mavparse, mavsink, mavfilter, mavdemux,
+    mavmux, and mavstats.
+
+ -- Harri Makelin <hmakelin@protonmail.com>  Fri, 27 Nov 2026 13:56:06 +0000

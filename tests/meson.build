@@ -1,0 +1,209 @@
+test_include_dir = include_directories('../src')
+
+mavframeparser_test = executable(
+	'mavframeparser_test',
+	files('mavframeparser_test.c', '../src/gstmavframeparser.c'),
+	dependencies: [gst_dep, gst_base_dep],
+	include_directories: [test_include_dir],
+)
+
+mavparse_test = executable(
+	'mavparse_test',
+	files('mavparse_test.c'),
+	dependencies: [gst_dep, gst_app_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavsrc_udp_test = executable(
+	'mavsrc_udp_test',
+	files('mavsrc_udp_test.c'),
+	dependencies: [gst_dep, gst_app_dep, gio_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavsrc_tcp_test = executable(
+	'mavsrc_tcp_test',
+	files('mavsrc_tcp_test.c'),
+	dependencies: [gst_dep, gst_app_dep, gio_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavsrc_tcp_server_test = executable(
+	'mavsrc_tcp_server_test',
+	files('mavsrc_tcp_server_test.c'),
+	dependencies: [gst_dep, gst_app_dep, gio_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavsrc_serial_test = executable(
+	'mavsrc_serial_test',
+	files('mavsrc_serial_test.c'),
+	dependencies: [gst_dep, gst_app_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavsink_udp_test = executable(
+	'mavsink_udp_test',
+	files('mavsink_udp_test.c'),
+	dependencies: [gst_dep, gst_app_dep, gio_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavsink_tcp_test = executable(
+	'mavsink_tcp_test',
+	files('mavsink_tcp_test.c'),
+	dependencies: [gst_dep, gst_app_dep, gio_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavsink_tcp_server_test = executable(
+	'mavsink_tcp_server_test',
+	files('mavsink_tcp_server_test.c'),
+	dependencies: [gst_dep, gst_app_dep, gio_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavsink_serial_test = executable(
+	'mavsink_serial_test',
+	files('mavsink_serial_test.c'),
+	dependencies: [gst_dep, gst_app_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavfilter_test = executable(
+	'mavfilter_test',
+	files('mavfilter_test.c'),
+	dependencies: [gst_dep, gst_app_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavdemux_test = executable(
+	'mavdemux_test',
+	files('mavdemux_test.c'),
+	dependencies: [gst_dep, gst_app_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavmux_test = executable(
+	'mavmux_test',
+	files('mavmux_test.c'),
+	dependencies: [gst_dep, gst_app_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+mavstats_test = executable(
+	'mavstats_test',
+	files('mavstats_test.c'),
+	dependencies: [gst_dep, gst_app_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+test(
+	'mavframeparser',
+	mavframeparser_test,
+)
+
+test(
+	'mavparse',
+	mavparse_test,
+)
+
+test(
+	'mavsrc-udp',
+	mavsrc_udp_test,
+)
+
+test(
+	'mavsrc-tcp',
+	mavsrc_tcp_test,
+)
+
+test(
+	'mavsrc-tcp-server',
+	mavsrc_tcp_server_test,
+)
+
+test(
+	'mavsrc-serial',
+	mavsrc_serial_test,
+)
+
+test(
+	'mavsink-udp',
+	mavsink_udp_test,
+)
+
+test(
+	'mavsink-tcp',
+	mavsink_tcp_test,
+)
+
+test(
+	'mavsink-tcp-server',
+	mavsink_tcp_server_test,
+)
+
+test(
+	'mavsink-serial',
+	mavsink_serial_test,
+)
+
+test(
+	'mavfilter',
+	mavfilter_test,
+)
+
+test(
+	'mavdemux',
+	mavdemux_test,
+)
+
+test(
+	'mavmux',
+	mavmux_test,
+)
+
+test(
+	'mavstats',
+	mavstats_test,
+)
+

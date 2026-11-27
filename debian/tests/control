@@ -1,0 +1,6 @@
+Tests: gst-inspect
+Depends:
+ @,
+ gstreamer1.0-tools
+Restrictions: superficial
+Test-Command: gst-inspect-1.0 mavstream && gst-inspect-1.0 mavparse && gst-inspect-1.0 mavsink
