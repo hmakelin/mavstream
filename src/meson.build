@@ -20,6 +20,8 @@ mavstream_sources = files(
   'gstmavserialsrc.h',
   'gstmavfilter.c',
   'gstmavfilter.h',
+  'gstmavgimbal.cpp',
+  'gstmavgimbal.h',
   'gstmavsrc.c',
   'gstmavsrc.h',
 )
@@ -27,7 +29,7 @@ mavstream_sources = files(
 shared_module(
   'gstmavstream',
   mavstream_sources,
-  dependencies: [gst_dep, gst_base_dep],
+  dependencies: [gst_dep, gst_base_dep, gst_video_dep, opencv_dep],
   c_args: ['-DMAVSTREAM_VERSION="@0@"'.format(meson.project_version())],
   name_prefix: 'lib',
   install: true,

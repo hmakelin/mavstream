@@ -8,6 +8,7 @@ Build-Depends:
  libglib2.0-dev,
  libgstreamer-plugins-base1.0-dev,
  libgstreamer1.0-dev,
+ libopencv-dev,
  meson,
  ninja-build,
  pkgconf
@@ -24,4 +25,4 @@ Description: MAVLink transport and processing plugin for GStreamer
  It provides MAVLink-oriented elements for transport ingress and egress,
  standalone stream parsing, filtering, demultiplexing, and basic statistics.
  The installed plugin exports elements including mavsrc, mavparse, mavsink,
- mavfilter, mavdemux, mavmux, and mavstats.
+ mavfilter, mavdemux, mavmux, mavstats, and mavgimbal.

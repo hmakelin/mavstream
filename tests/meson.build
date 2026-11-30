@@ -1,5 +1,14 @@
 test_include_dir = include_directories('../src')
 
+mavgimbal_test = executable(
+	'mavgimbal_test',
+	files('mavgimbal_test.c'),
+	dependencies: [gst_dep, gst_app_dep, gst_video_dep, math_dep],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
 mavframeparser_test = executable(
 	'mavframeparser_test',
 	files('mavframeparser_test.c', '../src/gstmavframeparser.c'),
@@ -138,6 +147,11 @@ mavstats_test = executable(
 )
 
 test(
+	'mavgimbal',
+	mavgimbal_test,
+)
+
+test(
 	'mavframeparser',
 	mavframeparser_test,
 )
@@ -206,4 +220,3 @@ test(
 	'mavstats',
 	mavstats_test,
 )
-

@@ -1,5 +1,6 @@
 #include "gstmavdemux.h"
 #include "gstmavfilter.h"
+#include "gstmavgimbal.h"
 #include "gstmavmux.h"
 #include "gstmavparser.h"
 #include "gstmavsink.h"
@@ -23,6 +24,7 @@ plugin_init (GstPlugin *plugin)
   && GST_ELEMENT_REGISTER (mavsink, plugin)
   && GST_ELEMENT_REGISTER (mavdemux, plugin)
       && GST_ELEMENT_REGISTER (mavfilter, plugin)
+      && GST_ELEMENT_REGISTER (mavgimbal, plugin)
       && GST_ELEMENT_REGISTER (mavstats, plugin);
 }
 

@@ -3,9 +3,7 @@
 `mavstream` is a standalone GStreamer plugin package built with Meson and Ninja.
 
 `mavstream` provides MAVLink framing, validation, transport, filtering, routing,
-and statistics. It is an independent GStreamer plugin package focused on MAVLink
-protocol and transport; application-specific interpretation of MAVLink messages
-is outside its scope.
+statistics, and a video virtual-gimbal element.
 
 ## Implemented Elements
 
@@ -24,6 +22,8 @@ is outside its scope.
   output stream without changing individual frame bytes.
 - `mavstats` passes frames through unchanged and exposes aggregate frame and
   distinct-header-field counts through its `stats` property.
+- `mavgimbal` warps raw video into an ENU-nadir view using the latest MAVLink
+  `ATTITUDE` or `ATTITUDE_QUATERNION` on its `attitude` sink pad.
 
 The public frame contract is one complete, validated MAVLink frame per
 `application/x-mavlink` buffer.
@@ -40,6 +40,8 @@ current target:
   timestamps or other metadata.
 - Consider TCP-server recovery controls and optional validation of outgoing
   frames in `mavsink`.
+- Add support for MAVLink gimbal messages to `mavgimbal`; currently it uses
+  vehicle attitude and a fixed camera-to-body mount rotation only.
 
 ## Prerequisites
 
@@ -47,12 +49,13 @@ current target:
 - Ninja
 - A C toolchain
 - GStreamer 1.22+ development packages
+- OpenCV 4 development packages
 
 On Debian or Ubuntu-like systems, that usually means packages similar to:
 
 ```sh
 sudo apt install build-essential meson ninja-build pkg-config \
-  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libopencv-dev
 ```
 
 ## Build
@@ -73,9 +76,34 @@ gst-inspect-1.0 mavsink
 gst-inspect-1.0 mavfilter
 gst-inspect-1.0 mavdemux
 gst-inspect-1.0 mavmux
+gst-inspect-1.0 mavgimbal
 ```
 
 ## Examples
+
+Warp video using the latest vehicle attitude from a MAVLink source:
+
+```sh
+gst-launch-1.0 \
+  mavgimbal name=gimbal camera-mount-yaw-deg=90 \
+    focal-length-x=640 focal-length-y=640 ! videoconvert ! autovideosink \
+  v4l2src ! videoconvert ! video/x-raw,format=GRAY8 ! queue ! gimbal.sink \
+  mavsrc transport=udp address=0.0.0.0 port=14550 ! \
+    mavfilter allow-msgids=30,31 ! queue ! gimbal.attitude
+```
+
+`sink` and `src` carry raw GRAY8, RGB, BGR, RGBA, or BGRA video; `attitude`
+accepts complete `application/x-mavlink` frames. Before an attitude arrives,
+video passes through unchanged. Thereafter the latest valid attitude is used,
+without timestamp synchronization. Other messages are ignored and telemetry
+EOS does not end video. MAVLink transport belongs to upstream elements:
+`mavgimbal` opens no network sockets.
+
+The vehicle attitude is body-to-NED and the camera-mount properties specify
+camera-to-body roll, pitch, and yaw in degrees. Calibrate the mount and focal
+length/principal-point properties for the physical camera. Zero-valued
+intrinsics use the frame center and half-frame focal lengths as an approximate
+90-degree field of view. The output retains the input dimensions and format.
 
 Filter a MAVLink stream down to a few message ids and drop one noisy system id:
 
@@ -199,7 +227,8 @@ prerequisites:
 ```sh
 sudo apt install build-essential debhelper devscripts dpkg-dev meson ninja-build \
   pkg-config \
-  libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+  libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  libopencv-dev
 ```
 
 Then build from the repository root:
