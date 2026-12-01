@@ -375,7 +375,12 @@ gst_mav_frame_parser_next (
 
   g_free (frame_bytes);
   if (out_buffer != NULL) {
+    GstClockTime pts = gst_adapter_prev_pts (parser->adapter, NULL);
+    GstClockTime dts = gst_adapter_prev_dts (parser->adapter, NULL);
     *out_buffer = gst_adapter_take_buffer (parser->adapter, expected_size);
+    *out_buffer = gst_buffer_make_writable (*out_buffer);
+    GST_BUFFER_PTS (*out_buffer) = pts;
+    GST_BUFFER_DTS (*out_buffer) = dts;
   } else {
     gst_adapter_flush (parser->adapter, expected_size);
   }

@@ -147,6 +147,7 @@ test_parser_emits_packed_frames (void)
   GBytes *packet;
   GByteArray *packed;
   GstBuffer *frame;
+  GstBuffer *input;
 
   parser = gst_mav_frame_parser_new ();
   packet = build_heartbeat_v1_packet ();
@@ -154,17 +155,45 @@ test_parser_emits_packed_frames (void)
   g_byte_array_append (packed, g_bytes_get_data (packet, NULL), 17);
   g_byte_array_append (packed, g_bytes_get_data (packet, NULL), 17);
 
-  gst_mav_frame_parser_push_buffer (
-      parser,
-      gst_buffer_new_memdup (packed->data, packed->len));
+  input = gst_buffer_new_memdup (packed->data, packed->len);
+  GST_BUFFER_PTS (input) = 123 * GST_MSECOND;
+  GST_BUFFER_DTS (input) = 120 * GST_MSECOND;
+  gst_mav_frame_parser_push_buffer (parser, input);
+  gst_buffer_unref (input);
 
   frame = pop_one_frame (parser, 0);
+  g_assert_cmpuint (GST_BUFFER_PTS (frame), ==, 123 * GST_MSECOND);
+  g_assert_cmpuint (GST_BUFFER_DTS (frame), ==, 120 * GST_MSECOND);
   gst_buffer_unref (frame);
   frame = pop_one_frame (parser, 0);
+  g_assert_cmpuint (GST_BUFFER_PTS (frame), ==, 123 * GST_MSECOND);
+  g_assert_cmpuint (GST_BUFFER_DTS (frame), ==, 120 * GST_MSECOND);
   gst_buffer_unref (frame);
   assert_need_more_data (parser);
 
   g_byte_array_unref (packed);
+  g_bytes_unref (packet);
+  gst_mav_frame_parser_free (parser);
+}
+
+static void
+test_parser_timestamp_for_split_frame (void)
+{
+  GstMavFrameParser *parser = gst_mav_frame_parser_new ();
+  GBytes *packet = build_heartbeat_v1_packet ();
+  GstBuffer *first = buffer_from_bytes (packet, 0, 5);
+  GstBuffer *second = buffer_from_bytes (packet, 5, 12);
+  GstBuffer *frame;
+
+  GST_BUFFER_PTS (first) = GST_SECOND;
+  GST_BUFFER_PTS (second) = 2 * GST_SECOND;
+  gst_mav_frame_parser_push_buffer (parser, first);
+  gst_buffer_unref (first);
+  gst_mav_frame_parser_push_buffer (parser, second);
+  gst_buffer_unref (second);
+  frame = pop_one_frame (parser, 0);
+  g_assert_cmpuint (GST_BUFFER_PTS (frame), ==, GST_SECOND);
+  gst_buffer_unref (frame);
   g_bytes_unref (packet);
   gst_mav_frame_parser_free (parser);
 }
@@ -227,6 +256,9 @@ main (int argc, char **argv)
   g_test_add_func (
       "/mavstream/mavframeparser/packed-frames",
       test_parser_emits_packed_frames);
+  g_test_add_func (
+      "/mavstream/mavframeparser/split-frame-timestamp",
+      test_parser_timestamp_for_split_frame);
   g_test_add_func (
       "/mavstream/mavframeparser/garbage-prefix",
       test_parser_recovers_after_garbage_prefix);

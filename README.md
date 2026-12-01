@@ -26,7 +26,11 @@ statistics, and a video virtual-gimbal element.
   `ATTITUDE` or `ATTITUDE_QUATERNION` on its `attitude` sink pad.
 
 The public frame contract is one complete, validated MAVLink frame per
-`application/x-mavlink` buffer.
+`application/x-mavlink` buffer. Frames parsed from a timestamped byte stream
+inherit the most recent PTS and DTS at the start of the frame, including
+multiple frames packed into one buffer. These are transport-buffer timestamps,
+not synchronized vehicle measurement timestamps; untimestamped input may
+reuse an earlier timestamp.
 
 ## Follow-Up Work
 
