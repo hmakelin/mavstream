@@ -18,8 +18,8 @@ for arch in amd64 arm64; do
 
     if [ "$arch" = amd64 ]; then
         apt-get update -qq
-        apt-get remove -y libgstreamer-plugins-base1.0-dev libopencv-dev
+        apt-get remove -y libgstreamer-plugins-base1.0-dev libgstreamer1.0-dev libopencv-dev
         apt-get install -y --no-install-recommends \
-            libgstreamer-plugins-base1.0-dev:arm64 libopencv-dev:arm64
+            libgstreamer-plugins-base1.0-dev:arm64 libgstreamer1.0-dev:arm64 libopencv-dev:arm64
     fi
 done

@@ -6,7 +6,7 @@
 #error "MAVSTREAM_PLUGIN_FILE must be defined by the build"
 #endif
 
-#define TEST_TIMEOUT_US (2 * G_USEC_PER_SEC)
+#define TEST_TIMEOUT (2 * GST_SECOND)
 
 typedef struct {
   GSocketListener *listener;
@@ -212,7 +212,7 @@ test_mavsrc_tcp_accepts_valid_heartbeat (void)
   sink = get_appsink (pipeline);
   start_pipeline (pipeline);
 
-  sample = gst_app_sink_try_pull_sample (sink, TEST_TIMEOUT_US);
+  sample = gst_app_sink_try_pull_sample (sink, TEST_TIMEOUT);
   g_assert_nonnull (sample);
 
   gst_sample_unref (sample);
@@ -245,11 +245,11 @@ test_mavsrc_tcp_emits_packed_frames (void)
   sink = get_appsink (pipeline);
   start_pipeline (pipeline);
 
-  sample = gst_app_sink_try_pull_sample (sink, TEST_TIMEOUT_US);
+  sample = gst_app_sink_try_pull_sample (sink, TEST_TIMEOUT);
   g_assert_nonnull (sample);
   gst_sample_unref (sample);
 
-  sample = gst_app_sink_try_pull_sample (sink, TEST_TIMEOUT_US);
+  sample = gst_app_sink_try_pull_sample (sink, TEST_TIMEOUT);
   g_assert_nonnull (sample);
   gst_sample_unref (sample);
 

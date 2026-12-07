@@ -216,7 +216,7 @@ build dependencies on the host, install Docker and run:
 sh docker/build-debs.sh
 ```
 
-The first run builds a Debian Bookworm builder image and may take a few minutes.
+The first run builds a Debian Trixie builder image and may take a few minutes.
 The resulting `.deb` files are written to `dist/deb/`. The arm64 package is
 cross-compiled, so its tests are skipped; the amd64 package tests run normally.
 To choose a different output directory, pass it as the first argument:

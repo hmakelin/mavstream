@@ -14,6 +14,7 @@ typedef struct {
   guint16 port;
   GBytes *first_chunk;
   GBytes *second_chunk;
+  GAsyncQueue *release;
 } TestTcpClient;
 
 static guint16
@@ -99,9 +100,10 @@ connect_test_client (guint16 port)
   return connection;
 }
 
-static void
-run_tcp_client (TestTcpClient *client)
+static gpointer
+run_tcp_client (gpointer user_data)
 {
+  TestTcpClient *client = user_data;
   GSocketConnection *connection;
   GOutputStream *output;
   GError *error = NULL;
@@ -130,9 +132,11 @@ run_tcp_client (TestTcpClient *client)
     g_assert_no_error (error);
   }
 
+  g_async_queue_pop (client->release);
   g_assert_true (g_io_stream_close (G_IO_STREAM (connection), NULL, &error));
   g_assert_no_error (error);
   g_object_unref (connection);
+  return NULL;
 }
 
 static guint16
@@ -224,10 +228,12 @@ test_mavsrc_tcp_server_accepts_valid_heartbeat (void)
   GstElement *pipeline;
   GstAppSink *sink;
   GBytes *packet;
+  GThread *thread;
 
   packet = build_heartbeat_v1_packet ();
   client.first_chunk = g_bytes_ref (packet);
   client.second_chunk = NULL;
+  client.release = g_async_queue_new ();
   port = reserve_tcp_port ();
   client.port = port;
 
@@ -235,11 +241,14 @@ test_mavsrc_tcp_server_accepts_valid_heartbeat (void)
   sink = get_appsink (pipeline);
   start_pipeline (pipeline);
 
-  run_tcp_client (&client);
+  thread = g_thread_new ("tcp-client", run_tcp_client, &client);
   assert_sample_available (sink);
+  g_async_queue_push (client.release, client.release);
+  g_thread_join (thread);
 
   gst_object_unref (sink);
   stop_pipeline (pipeline);
+  g_async_queue_unref (client.release);
   g_bytes_unref (client.first_chunk);
   g_bytes_unref (packet);
 }
@@ -266,10 +275,13 @@ test_mavsrc_tcp_server_accepts_reconnect (void)
   GBytes *packet;
   GAsyncQueue *removed;
   gulong handler;
+  GThread *thread;
 
   packet = build_heartbeat_v1_packet ();
   first_client.first_chunk = g_bytes_ref (packet);
   second_client.first_chunk = g_bytes_ref (packet);
+  first_client.release = g_async_queue_new ();
+  second_client.release = g_async_queue_new ();
   port = reserve_tcp_port ();
   first_client.port = port;
   second_client.port = port;
@@ -282,18 +294,24 @@ test_mavsrc_tcp_server_accepts_reconnect (void)
   sink = get_appsink (pipeline);
   start_pipeline (pipeline);
 
-  run_tcp_client (&first_client);
+  thread = g_thread_new ("tcp-client", run_tcp_client, &first_client);
   assert_sample_available (sink);
+  g_async_queue_push (first_client.release, first_client.release);
+  g_thread_join (thread);
   g_assert_nonnull (g_async_queue_timeout_pop (removed, 5 * G_USEC_PER_SEC));
 
-  run_tcp_client (&second_client);
+  thread = g_thread_new ("tcp-client", run_tcp_client, &second_client);
   assert_sample_available (sink);
+  g_async_queue_push (second_client.release, second_client.release);
+  g_thread_join (thread);
 
   g_signal_handler_disconnect (source, handler);
   gst_object_unref (sink);
   stop_pipeline (pipeline);
   gst_object_unref (source);
   g_async_queue_unref (removed);
+  g_async_queue_unref (first_client.release);
+  g_async_queue_unref (second_client.release);
   g_bytes_unref (first_client.first_chunk);
   g_bytes_unref (second_client.first_chunk);
   g_bytes_unref (packet);
