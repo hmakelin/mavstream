@@ -1,3 +1,9 @@
+mavstream (1.1.0) unstable; urgency=medium
+
+  * Add the mavgimbal camera transformation element.
+
+ -- Harri Makelin <hmakelin@protonmail.com>  Mon, 07 Dec 2026 00:00:00 +0000
+
 mavstream (1.0.0) unstable; urgency=medium
 
   * Initial 1.0.0 release of the MAVLink GStreamer plugin collection.
