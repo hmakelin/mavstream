@@ -292,13 +292,13 @@ gst_mav_src_rebuild_source (GstMavSrc *self)
   }
   gst_mav_src_apply_source_settings (self);
 
-  if (GST_STATE (GST_ELEMENT (self)) > GST_STATE_NULL) {
-    gst_element_sync_state_with_parent (new_source);
-  }
-
   if (old_source != NULL) {
     gst_element_set_state (old_source, GST_STATE_NULL);
     gst_bin_remove (GST_BIN (self), old_source);
+  }
+
+  if (GST_STATE (GST_ELEMENT (self)) > GST_STATE_NULL) {
+    gst_element_sync_state_with_parent (new_source);
   }
 
   return TRUE;

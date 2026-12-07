@@ -6,7 +6,7 @@
 #error "MAVSTREAM_PLUGIN_FILE must be defined by the build"
 #endif
 
-#define TEST_TIMEOUT_US (5 * G_USEC_PER_SEC)
+#define TEST_TIMEOUT (5 * GST_SECOND)
 #define CONNECT_RETRY_LIMIT 40
 #define CONNECT_RETRY_DELAY_US (50 * 1000)
 
@@ -159,7 +159,7 @@ create_tcp_server_pipeline (guint16 port)
   GError *error = NULL;
 
   description = g_strdup_printf (
-      "mavsrc transport=tcp-server address=127.0.0.1 port=%u ! appsink name=sink emit-signals=false sync=false async=false max-buffers=8 drop=false",
+      "mavsrc name=source transport=tcp-server address=127.0.0.1 port=%u ! appsink name=sink emit-signals=false sync=false async=false max-buffers=8 drop=false",
       port);
   pipeline = gst_parse_launch (description, &error);
   g_free (description);
@@ -211,7 +211,7 @@ assert_sample_available (GstAppSink *sink)
 {
   GstSample *sample;
 
-  sample = gst_app_sink_try_pull_sample (sink, TEST_TIMEOUT_US);
+  sample = gst_app_sink_try_pull_sample (sink, TEST_TIMEOUT);
   g_assert_nonnull (sample);
   gst_sample_unref (sample);
 }
@@ -245,14 +245,27 @@ test_mavsrc_tcp_server_accepts_valid_heartbeat (void)
 }
 
 static void
+source_removed (GstBin *bin, GstElement *element, gpointer user_data)
+{
+  GAsyncQueue *removed = user_data;
+
+  (void) bin;
+  (void) element;
+  g_async_queue_push (removed, removed);
+}
+
+static void
 test_mavsrc_tcp_server_accepts_reconnect (void)
 {
   TestTcpClient first_client = {0};
   TestTcpClient second_client = {0};
   guint16 port;
   GstElement *pipeline;
+  GstElement *source;
   GstAppSink *sink;
   GBytes *packet;
+  GAsyncQueue *removed;
+  gulong handler;
 
   packet = build_heartbeat_v1_packet ();
   first_client.first_chunk = g_bytes_ref (packet);
@@ -262,17 +275,25 @@ test_mavsrc_tcp_server_accepts_reconnect (void)
   second_client.port = port;
 
   pipeline = create_tcp_server_pipeline (port);
+  source = gst_bin_get_by_name (GST_BIN (pipeline), "source");
+  g_assert_nonnull (source);
+  removed = g_async_queue_new ();
+  handler = g_signal_connect (source, "element-removed", G_CALLBACK (source_removed), removed);
   sink = get_appsink (pipeline);
   start_pipeline (pipeline);
 
   run_tcp_client (&first_client);
   assert_sample_available (sink);
+  g_assert_nonnull (g_async_queue_timeout_pop (removed, 5 * G_USEC_PER_SEC));
 
   run_tcp_client (&second_client);
   assert_sample_available (sink);
 
+  g_signal_handler_disconnect (source, handler);
   gst_object_unref (sink);
   stop_pipeline (pipeline);
+  gst_object_unref (source);
+  g_async_queue_unref (removed);
   g_bytes_unref (first_client.first_chunk);
   g_bytes_unref (second_client.first_chunk);
   g_bytes_unref (packet);
