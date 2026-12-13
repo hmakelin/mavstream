@@ -489,6 +489,97 @@ test_compass_only (void)
 }
 
 static void
+test_madgwick_integration (void)
+{
+  GstElement *pipeline = gst_pipeline_new (NULL);
+  GstElement *source = gst_element_factory_make ("sensorfwsrc", NULL);
+  GstElement *filter = gst_element_factory_make ("mavmadgwick", NULL);
+  GstElement *sink = gst_element_factory_make ("appsink", NULL);
+  GstMavFrameParser *parser = gst_mav_frame_parser_new ();
+  guint pair, kind;
+
+  reset_calls (50);
+  g_assert_nonnull (pipeline);
+  g_assert_nonnull (source);
+  g_assert_nonnull (filter);
+  g_assert_nonnull (sink);
+  g_object_set (source, "sensors", "accel,gyro,magnetometer", "poll-rate-hz", 50u,
+      "sensor-interval-ms", 50u, "dbus-timeout-ms", 500u,
+      "system-id", 42u, "component-id", 77u, NULL);
+  g_object_set (sink, "sync", FALSE, "async", FALSE, "max-buffers", 8u, NULL);
+  gst_bin_add_many (GST_BIN (pipeline), source, filter, sink, NULL);
+  g_assert_true (gst_element_link_many (source, filter, sink, NULL));
+  g_assert_cmpint (gst_element_set_state (pipeline, GST_STATE_PLAYING), !=,
+      GST_STATE_CHANGE_FAILURE);
+
+  for (pair = 0; pair < 2; pair++) {
+    GstClockTime imu_pts = GST_CLOCK_TIME_NONE;
+    gfloat gyro[3] = { 0 };
+    guint64 imu_time = 0;
+
+    for (kind = 0; kind < 2; kind++) {
+      GstSample *sample = gst_app_sink_try_pull_sample (GST_APP_SINK (sink), SAMPLE_TIMEOUT);
+      GstBuffer *sample_buffer, *frame = NULL;
+      GstMapInfo map;
+      guint32 msgid = 0;
+      guint8 version = 0;
+      guint dropped = 0, index;
+      gchar *reason = NULL;
+
+      g_assert_nonnull (sample);
+      sample_buffer = gst_sample_get_buffer (sample);
+      g_assert_nonnull (sample_buffer);
+      gst_mav_frame_parser_push_buffer (parser, sample_buffer);
+      g_assert_cmpint (gst_mav_frame_parser_next (parser, &frame, &msgid, &version,
+              &dropped, &reason), ==, GST_MAV_FRAME_PARSER_HAVE_FRAME);
+      g_assert_null (reason);
+      g_assert_cmpuint (dropped, ==, 0);
+      g_assert_cmpuint (version, ==, 2);
+      g_assert_cmpuint (msgid, ==, kind == 0 ? 105 : 31);
+      g_assert_true (gst_buffer_map (frame, &map, GST_MAP_READ));
+      g_assert_cmpuint (map.data[5], ==, 42);
+      g_assert_cmpuint (map.data[6], ==, kind == 0 ? 77 : 191);
+      g_assert_cmpuint (map.data[4], ==, pair);
+      if (kind == 0) {
+        g_assert_cmpuint (map.size, ==, 74);
+        imu_pts = GST_BUFFER_PTS (sample_buffer);
+        g_assert_true (GST_CLOCK_TIME_IS_VALID (imu_pts));
+        imu_time = GST_READ_UINT64_LE (map.data + 10);
+        g_assert_cmpuint (imu_time, >, 0);
+        g_assert_cmpuint (GST_READ_UINT16_LE (map.data + 70), ==, 0x1ff);
+        assert_float (map.data + 18, 9.80665);
+        assert_float (map.data + 22, -19.6133);
+        assert_float (map.data + 26, 29.41995);
+        for (index = 0; index < 3; index++)
+          gyro[index] = read_float (map.data + 30 + index * 4);
+      } else {
+        gdouble norm = 0;
+
+        g_assert_cmpuint (map.size, ==, 44);
+        g_assert_cmpuint (GST_BUFFER_PTS (sample_buffer), ==, imu_pts);
+        g_assert_cmpuint (GST_READ_UINT32_LE (map.data + 10), ==, imu_time / 1000);
+        for (index = 0; index < 4; index++) {
+          gfloat value = read_float (map.data + 14 + index * 4);
+          g_assert_true (isfinite (value));
+          norm += (gdouble) value * value;
+        }
+        g_assert_cmpfloat_with_epsilon (norm, 1.0, 0.00001);
+        for (index = 0; index < 3; index++)
+          g_assert_cmpfloat (read_float (map.data + 30 + index * 4), ==, gyro[index]);
+      }
+      gst_buffer_unmap (frame, &map);
+      gst_buffer_unref (frame);
+      gst_sample_unref (sample);
+    }
+  }
+  g_assert_cmpint (gst_element_set_state (pipeline, GST_STATE_NULL), !=,
+      GST_STATE_CHANGE_FAILURE);
+  gst_object_unref (pipeline);
+  gst_mav_frame_parser_free (parser);
+  assert_calls ((1u << 0) | (1u << 1) | (1u << 2), TRUE);
+}
+
+static void
 test_invalid_selection (void)
 {
   const gchar *selections[] = { "", "accel,accel", "accel,unknown", "accel," };
@@ -542,6 +633,7 @@ main (int argc, char **argv)
   g_test_add_func ("/sensorfwsrc/freshness", test_freshness);
   g_test_add_func ("/sensorfwsrc/selection", test_selection);
   g_test_add_func ("/sensorfwsrc/compass-only", test_compass_only);
+  g_test_add_func ("/sensorfwsrc/madgwick-integration", test_madgwick_integration);
   g_test_add_func ("/sensorfwsrc/invalid-selection", test_invalid_selection);
   result = g_test_run ();
   mock_stop ();

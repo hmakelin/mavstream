@@ -1,5 +1,26 @@
 test_include_dir = include_directories('../src')
 
+mavmadgwick_math_test = executable(
+	'mavmadgwick_math_test',
+	files('mavmadgwick_math_test.c', '../src/mavmadgwick.c'),
+	dependencies: [dependency('glib-2.0'), math_dep],
+	include_directories: [test_include_dir],
+)
+
+test('mavmadgwick-math', mavmadgwick_math_test)
+
+mavmadgwick_test = executable(
+	'mavmadgwick_test',
+	files('mavmadgwick_test.c', '../src/gstmavframeparser.c'),
+	dependencies: [gst_dep, gst_base_dep, gst_app_dep, math_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+test('mavmadgwick', mavmadgwick_test, depends: mavstream_plugin, timeout: 30)
+
 sensorfwsrc_test = executable(
 	'sensorfwsrc_test',
 	files('sensorfwsrc_test.c', '../src/gstmavframeparser.c'),

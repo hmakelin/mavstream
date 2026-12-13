@@ -26,6 +26,8 @@ statistics, and a video virtual-gimbal element.
   `ATTITUDE` or `ATTITUDE_QUATERNION` on its `attitude` sink pad.
 - `sensorfwsrc` reads selected SensorFW sensors from system D-Bus and outputs
   MAVLink sensor frames, including on Droidian devices.
+- `mavmadgwick` estimates body-to-NED attitude from MAVLink `HIGHRES_IMU`
+  frames and emits `ATTITUDE_QUATERNION` frames alongside its input.
 
 The public frame contract is one complete, validated MAVLink frame per
 `application/x-mavlink` buffer. Frames parsed from a timestamped byte stream
@@ -92,46 +94,55 @@ values are polled sequentially and are not synchronized; the single MAVLink
 timestamp does not represent every field's individual measurement time.
 GStreamer buffer timestamps are assigned from pipeline running time instead.
 
-## Planned Sensor Element
+## Madgwick Attitude Filter
 
-The following Madgwick filter is not yet implemented.
+`mavmadgwick` passes every input frame through unchanged and appends a MAVLink 2
+`ATTITUDE_QUATERNION` (31) after each usable gyro update. It uses a local C
+implementation of Madgwick's gradient-descent filter; no external AHRS library
+is needed. The output quaternion is body-FRD to earth-NED, in `w,x,y,z` order,
+and the angular rates are in rad/s. Incoming frames must be complete MAVLink
+frames; `HIGHRES_IMU` checksums are verified before using their measurements.
 
-### `mavmadgwick`
+```sh
+gst-launch-1.0 sensorfwsrc sensors=accel,gyro,magnetometer ! \
+  mavmadgwick declination-deg=10 ! mavfilter allow-msgids=31 ! \
+  mavsink transport=udp host=127.0.0.1 port=14550
+```
 
-- Implement a MAVLink filter consuming `HIGHRES_IMU` and passing input frames
-  through unchanged on its `src` pad, with generated `ATTITUDE_QUATERNION`
-  (message 31) frames interleaved. Preserve frame boundaries, timestamps, and
-  stream events; do not generate output from unrelated MAVLink messages.
-  Configure output system/component IDs and sequence handling explicitly.
-- Use a maintained, license-compatible Madgwick implementation with a tunable
-  gain. Integrate angular velocity using measurement timestamps, accepting
-  only fresh, valid accelerometer and magnetometer observations. Document
-  initialization, gyro bias assumptions, synchronization and maximum sample
-  age; fall back to IMU-only fusion when magnetometer data is unavailable and
-  identify yaw drift and magnetic-disturbance limitations. A compass heading
-  alone must not be treated as a 3-axis magnetometer.
-- Expose magnetic declination in degrees, with east positive and default zero.
-  Specify whether the resulting yaw is magnetic or true north, and apply the
-  correction once in the appropriate navigation frame. Clearly document that
-  zero does not automatically obtain local declination.
-- Output MAVLink's body-FRD to earth-NED orientation and quaternion order
-  `w, x, y, z`, consistent with `mavgimbal`. No ENU output or frame-selection
-  property is planned.
-- Reset filter state on stream restart, discontinuity, or timestamp regression;
-  ignore duplicate timestamps and bound or reset on large gaps. Document how
-  missing timestamps and sensor data affect output, and never represent an
-  uninitialized estimate as valid attitude.
+The filter selects the first valid `HIGHRES_IMU` source by system, component
+and IMU ID, and ignores measurements from other sources until reset. Use
+`input-system-id` and `input-component-id` (0 means first) and `input-imu-id`
+(-1 means first; MAVLink 1 or a missing extension means 0) to select explicitly.
+The output `system-id` defaults to 0, inheriting the selected input system;
+`component-id` defaults to 191. Set it to a component ID unique within the
+output stream, and do not share that ID with another independent producer.
+These and the following properties should be configured before starting.
 
-### Integration And Validation
+`beta` is the correction gain (default 0.1). Initialization requires a valid
+accelerometer sample and a complete gyro update. It assumes gravity is the
+dominant acceleration, with a level stationary FRD sensor reading negative Z.
+A fresh magnetometer establishes magnetic north; without one, yaw starts at
+zero and can drift. The filter does not estimate gyro bias or reject magnetic
+disturbances. `declination-deg` defaults to zero and is east positive: it
+rotates magnetic north toward true north when the local declination is known.
+Zero does not obtain local declination automatically. Without a usable
+magnetometer, yaw remains arbitrary even when declination is set.
 
-- Register the filter and add Meson dependencies and tests without breaking
-  existing builds. Hardware-check `sensorfwsrc` on a Droidian device, including
-  service restart, missing sensors, units, and mounting.
-- Test the filter with deterministic stationary and rotating traces, NED basis
-  vectors, declination signs, quaternion normalization, sensor dropout, clock
-  discontinuities, and pass-through of unrelated frames. Validate generated
-  frames with the existing parser and exercise a pipeline from `sensorfwsrc`
-  through `mavmadgwick` to `mavgimbal`.
+Only complete, finite vector updates marked in `fields_updated` are used.
+The most recent accelerometer and magnetometer are reused for at most
+`max-sample-age-ms` (default 200); after that, fusion falls back to gyro-only
+or IMU-only operation as applicable. A compass heading is not a 3-axis
+magnetometer. Samples in a `HIGHRES_IMU` share its one timestamp, so upstream
+producers must account for sensor synchronization and calibration.
+
+Integration uses `HIGHRES_IMU.time_usec`; zero timestamps and duplicate gyro
+timestamps produce no attitude. A timestamp regression or gyro gap greater
+than `max-gap-ms` (default 1000) resets the estimate and requires a fresh
+accelerometer to initialize again. Stream starts, segments, flushes, and buffer
+discontinuities also reset it. Boot-relative times are converted to MAVLink
+milliseconds; Unix-epoch timestamps instead use elapsed time since the first
+accepted gyro sample because boot time is unavailable. Generated buffers copy
+the triggering buffer's PTS, DTS, and duration.
 
 ## Prerequisites
 
