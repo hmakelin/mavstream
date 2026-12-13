@@ -1,5 +1,18 @@
 test_include_dir = include_directories('../src')
 
+sensorfwsrc_test = executable(
+	'sensorfwsrc_test',
+	files('sensorfwsrc_test.c', '../src/gstmavframeparser.c'),
+	dependencies: [gst_dep, gst_base_dep, gst_app_dep, gio_dep, math_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+test('sensorfwsrc', sensorfwsrc_test, timeout: 30, is_parallel: false,
+	depends: mavstream_plugin)
+
 mavgimbal_test = executable(
 	'mavgimbal_test',
 	files('mavgimbal_test.c'),

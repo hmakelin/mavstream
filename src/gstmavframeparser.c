@@ -60,9 +60,6 @@ struct _GstMavFrameParser {
   GstAdapter *adapter;
 };
 
-static guint16 gst_mav_frame_parser_crc_accumulate (guint16 crc, guint8 value);
-static guint16 gst_mav_frame_parser_crc_calculate (const guint8 *data, gsize size);
-static gboolean gst_mav_frame_parser_lookup_crc_extra (guint32 msgid, guint8 *crc_extra);
 static gboolean gst_mav_frame_parser_validate_frame (
     const guint8 *data,
     gsize size,
@@ -70,7 +67,7 @@ static gboolean gst_mav_frame_parser_validate_frame (
     guint8 *version,
     gchar **reason);
 
-static guint16
+guint16
 gst_mav_frame_parser_crc_accumulate (guint16 crc, guint8 value)
 {
   guint8 tmp;
@@ -82,7 +79,7 @@ gst_mav_frame_parser_crc_accumulate (guint16 crc, guint8 value)
       ^ ((guint16) tmp >> 4);
 }
 
-static guint16
+guint16
 gst_mav_frame_parser_crc_calculate (const guint8 *data, gsize size)
 {
   guint16 crc = 0xffff;
@@ -95,7 +92,7 @@ gst_mav_frame_parser_crc_calculate (const guint8 *data, gsize size)
   return crc;
 }
 
-static gboolean
+gboolean
 gst_mav_frame_parser_lookup_crc_extra (guint32 msgid, guint8 *crc_extra)
 {
   guint left = 0;

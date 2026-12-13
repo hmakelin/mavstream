@@ -4,6 +4,7 @@ Priority: optional
 Maintainer: Harri Makelin <hmakelin@protonmail.com>
 Rules-Requires-Root: no
 Build-Depends:
+ dbus-daemon,
  debhelper-compat (= 13),
  libglib2.0-dev,
  libgstreamer-plugins-base1.0-dev,

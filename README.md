@@ -24,6 +24,8 @@ statistics, and a video virtual-gimbal element.
   distinct-header-field counts through its `stats` property.
 - `mavgimbal` warps raw video into an ENU-nadir view using the latest MAVLink
   `ATTITUDE` or `ATTITUDE_QUATERNION` on its `attitude` sink pad.
+- `sensorfwsrc` reads selected SensorFW sensors from system D-Bus and outputs
+  MAVLink sensor frames, including on Droidian devices.
 
 The public frame contract is one complete, validated MAVLink frame per
 `application/x-mavlink` buffer. Frames parsed from a timestamped byte stream
@@ -47,19 +49,104 @@ current target:
 - Add support for MAVLink gimbal messages to `mavgimbal`; currently it uses
   vehicle attitude and a fixed camera-to-body mount rotation only.
 
+## SensorFW Source
+
+`sensorfwsrc` uses the SensorFW system D-Bus service; it does not require the
+service or SensorFW development files to build. The running user needs access
+to the service. Missing sensors are retried every five seconds while available
+sensors continue; if none are available the source waits for them. The service
+and actual sensor behavior still need verification on a Droidian device.
+
+```sh
+gst-launch-1.0 sensorfwsrc sensors=accel,gyro,magnetometer,pressure ! \
+  mavsink transport=udp host=127.0.0.1 port=14550
+```
+
+`sensors` defaults to `accel,gyro,magnetometer,compass,pressure`; unknown,
+duplicate, or empty names are rejected. `poll-rate-hz` defaults to 10,
+`sensor-interval-ms` to 50 (0 leaves it unchanged), and `dbus-timeout-ms` to
+2000. `system-id` and `component-id` default to 1. Configure these properties
+before starting the source.
+
+Accelerometer, gyro, calibrated magnetometer and absolute pressure readings
+are emitted as MAVLink 2 `HIGHRES_IMU` (105), with `fields_updated` marking
+only newly read samples; other fields retain their last values. The unit
+conversions follow the tested SensorFW Python example: milli-g,
+millidegrees/s, nanotesla and pascals become m/s², rad/s, gauss and hPa
+respectively. SensorFW values and axis conventions can depend on the device
+and should be checked against physical measurements.
+
+`mount-roll-deg`, `mount-pitch-deg`, and `mount-yaw-deg` apply a sensor-to-body
+rotation `Rz(yaw) Ry(pitch) Rx(roll)` to all three vector sensors. All default
+to zero, which assumes sensor axes already match MAVLink's forward-right-down
+body axes; set them for the actual mounting. Compass is emitted separately as
+`NAMED_VALUE_FLOAT` (251), named `heading`, in degrees. Its north reference
+can depend on SensorFW declination settings; its accuracy level is not
+emitted, and mounting rotation is not applied to this scalar heading.
+
+SensorFW monotonic timestamps are used as MAVLink boot-relative microseconds;
+duplicate readings are suppressed, while timestamp regressions are forwarded.
+A combined IMU message uses the gyro
+timestamp when present, otherwise the last updated sensor's timestamp. The
+values are polled sequentially and are not synchronized; the single MAVLink
+timestamp does not represent every field's individual measurement time.
+GStreamer buffer timestamps are assigned from pipeline running time instead.
+
+## Planned Sensor Element
+
+The following Madgwick filter is not yet implemented.
+
+### `mavmadgwick`
+
+- Implement a MAVLink filter consuming `HIGHRES_IMU` and passing input frames
+  through unchanged on its `src` pad, with generated `ATTITUDE_QUATERNION`
+  (message 31) frames interleaved. Preserve frame boundaries, timestamps, and
+  stream events; do not generate output from unrelated MAVLink messages.
+  Configure output system/component IDs and sequence handling explicitly.
+- Use a maintained, license-compatible Madgwick implementation with a tunable
+  gain. Integrate angular velocity using measurement timestamps, accepting
+  only fresh, valid accelerometer and magnetometer observations. Document
+  initialization, gyro bias assumptions, synchronization and maximum sample
+  age; fall back to IMU-only fusion when magnetometer data is unavailable and
+  identify yaw drift and magnetic-disturbance limitations. A compass heading
+  alone must not be treated as a 3-axis magnetometer.
+- Expose magnetic declination in degrees, with east positive and default zero.
+  Specify whether the resulting yaw is magnetic or true north, and apply the
+  correction once in the appropriate navigation frame. Clearly document that
+  zero does not automatically obtain local declination.
+- Output MAVLink's body-FRD to earth-NED orientation and quaternion order
+  `w, x, y, z`, consistent with `mavgimbal`. No ENU output or frame-selection
+  property is planned.
+- Reset filter state on stream restart, discontinuity, or timestamp regression;
+  ignore duplicate timestamps and bound or reset on large gaps. Document how
+  missing timestamps and sensor data affect output, and never represent an
+  uninitialized estimate as valid attitude.
+
+### Integration And Validation
+
+- Register the filter and add Meson dependencies and tests without breaking
+  existing builds. Hardware-check `sensorfwsrc` on a Droidian device, including
+  service restart, missing sensors, units, and mounting.
+- Test the filter with deterministic stationary and rotating traces, NED basis
+  vectors, declination signs, quaternion normalization, sensor dropout, clock
+  discontinuities, and pass-through of unrelated frames. Validate generated
+  frames with the existing parser and exercise a pipeline from `sensorfwsrc`
+  through `mavmadgwick` to `mavgimbal`.
+
 ## Prerequisites
 
 - Meson
 - Ninja
 - A C toolchain
 - GStreamer 1.22+ development packages
+- GLib/GIO development packages
 - OpenCV 4 development packages
 
 On Debian or Ubuntu-like systems, that usually means packages similar to:
 
 ```sh
 sudo apt install build-essential meson ninja-build pkg-config \
-  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libopencv-dev
+  libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libopencv-dev
 ```
 
 ## Build

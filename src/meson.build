@@ -24,12 +24,14 @@ mavstream_sources = files(
   'gstmavgimbal.h',
   'gstmavsrc.c',
   'gstmavsrc.h',
+  'gstsensorfwsrc.c',
+  'gstsensorfwsrc.h',
 )
 
-shared_module(
+mavstream_plugin = shared_module(
   'gstmavstream',
   mavstream_sources,
-  dependencies: [gst_dep, gst_base_dep, gst_video_dep, opencv_dep],
+  dependencies: [gst_dep, gst_base_dep, gst_video_dep, opencv_dep, gio_dep, math_dep],
   c_args: ['-DMAVSTREAM_VERSION="@0@"'.format(meson.project_version())],
   name_prefix: 'lib',
   install: true,

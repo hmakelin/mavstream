@@ -6,6 +6,7 @@
 #include "gstmavsink.h"
 #include "gstmavstats.h"
 #include "gstmavsrc.h"
+#include "gstsensorfwsrc.h"
 
 #ifndef PACKAGE
 #define PACKAGE "mavstream"
@@ -18,7 +19,8 @@
 static gboolean
 plugin_init (GstPlugin *plugin)
 {
-  return GST_ELEMENT_REGISTER (mavsrc, plugin)
+  return GST_ELEMENT_REGISTER (sensorfwsrc, plugin)
+  && GST_ELEMENT_REGISTER (mavsrc, plugin)
   && GST_ELEMENT_REGISTER (mavparse, plugin)
   && GST_ELEMENT_REGISTER (mavmux, plugin)
   && GST_ELEMENT_REGISTER (mavsink, plugin)
