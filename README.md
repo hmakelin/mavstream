@@ -53,6 +53,23 @@ current target:
 - Add support for MAVLink gimbal messages to `mavgimbal`; currently it uses
   vehicle attitude and a fixed camera-to-body mount rotation only.
 
+### Planned `mavweather` Element
+
+- Accept `GLOBAL_POSITION_INT` on a position sink pad for weather lookup
+  location, and `HIGHRES_IMU` on an IMU sink pad. Pass position through on a
+  separate source pad and emit IMU frames on another source pad.
+- Fetch local sea-level pressure asynchronously, cache it with location and
+  age limits, and support a configurable offline reference. Never block IMU
+  delivery on network requests; document stale data and failure behavior.
+- For fresh valid absolute-pressure samples, calculate weather-referenced
+  barometric altitude in metres, update `HIGHRES_IMU.pressure_alt` and its
+  update flag, and recalculate the frame checksum. Document the atmosphere
+  model, uncertainty, reference changes, and altitude datum. Do not silently
+  replace `GLOBAL_POSITION_INT.alt` or treat the estimate as exact MSL.
+- Define behavior for signed MAVLink frames: do not modify them without
+  re-signing with appropriate keys. Test cache expiry, movement, offline and
+  network failure, timestamps, flags, checksums, and concurrent inputs.
+
 ## SensorFW Source
 
 `sensorfwsrc` uses the SensorFW system D-Bus service; it does not require the
