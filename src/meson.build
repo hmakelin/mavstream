@@ -30,6 +30,8 @@ mavstream_sources = files(
   'gstmavsrc.h',
   'gstsensorfwsrc.c',
   'gstsensorfwsrc.h',
+  'gstgeocluesrc.c',
+  'gstgeocluesrc.h',
 )
 
 mavstream_plugin = shared_module(

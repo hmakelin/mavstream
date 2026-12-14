@@ -26,6 +26,8 @@ statistics, and a video virtual-gimbal element.
   `ATTITUDE` or `ATTITUDE_QUATERNION` on its `attitude` sink pad.
 - `sensorfwsrc` reads selected SensorFW sensors from system D-Bus and outputs
   MAVLink sensor frames, including on Droidian devices.
+- `geocluesrc` receives GeoClue location updates over system D-Bus and emits
+  MAVLink `GLOBAL_POSITION_INT` frames.
 - `mavmadgwick` estimates body-to-NED attitude from MAVLink `HIGHRES_IMU`
   frames and emits `ATTITUDE_QUATERNION` frames alongside its input.
 
@@ -93,6 +95,48 @@ timestamp when present, otherwise the last updated sensor's timestamp. The
 values are polled sequentially and are not synchronized; the single MAVLink
 timestamp does not represent every field's individual measurement time.
 GStreamer buffer timestamps are assigned from pipeline running time instead.
+
+## GeoClue Source
+
+`geocluesrc` subscribes to GeoClue location-change notifications rather than
+polling. By default it requests exact accuracy (`accuracy-level=8`), with
+`time-threshold-s=0` and `distance-threshold-m=0` to request every available
+update. GeoClue, its provider, hardware, and authorization policy determine the
+actual frequency and accuracy; this does not guarantee a particular rate.
+
+```sh
+gst-launch-1.0 geocluesrc desktop-id=mavstream-desktop ! \
+  mavsink transport=udp host=127.0.0.1 port=14550
+```
+
+`desktop-id` is the application identity GeoClue uses for authorization,
+written without the `.desktop` suffix (default `mavstream-desktop`). GeoClue
+must authorize this ID through its agent or local policy. Depending on the
+agent and policy, a matching desktop file may also be required; the source
+does not provide or install one. `dbus-timeout-ms` defaults to 5000. `system-id` and
+`component-id` default to 1; configure a distinct component ID when merging
+independent MAVLink producers. Properties should be set before starting the
+source. The source retries unavailable GeoClue connections and waits for
+notifications, and stops its client on shutdown.
+
+Each notification emits a MAVLink 2 `GLOBAL_POSITION_INT` (33) with latitude and
+longitude in degrees times 10⁷ and GeoClue altitude in millimetres. GeoClue's
+altitude datum is not specified by its D-Bus API: verify that the provider uses
+MSL before treating the MAVLink altitude as MSL. North/east velocity is computed
+from GeoClue speed and heading, interpreted as direction of travel. GeoClue
+heading is not assumed to be vehicle yaw, so MAVLink heading is always 65535
+(unknown).
+
+MAVLink defines no unknown sentinel for altitude, relative altitude, or velocity
+in this message. Unknown or out-of-range altitude and unavailable or
+out-of-range horizontal velocity are therefore encoded as zero; relative
+altitude and vertical velocity are always zero because GeoClue does not supply
+them. These zeros must not be interpreted as measured values. Accuracy and the
+GeoClue measurement timestamp are not represented in this message. Its
+`time_boot_ms` is the local monotonic time at retrieval, not GeoClue's fix time;
+buffer PTS uses pipeline running time. Old cached fixes may still be delivered.
+Invalid latitude or longitude is dropped. A bounded queue of 256 pending
+location notifications drops the oldest entry on overflow.
 
 ## Madgwick Attitude Filter
 

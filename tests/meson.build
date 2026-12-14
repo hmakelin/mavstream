@@ -34,6 +34,19 @@ sensorfwsrc_test = executable(
 test('sensorfwsrc', sensorfwsrc_test, timeout: 30, is_parallel: false,
 	depends: mavstream_plugin)
 
+geocluesrc_test = executable(
+	'geocluesrc_test',
+	files('geocluesrc_test.c', '../src/gstmavframeparser.c'),
+	dependencies: [gst_dep, gst_base_dep, gst_app_dep, gio_dep, math_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+test('geocluesrc', geocluesrc_test, timeout: 30, is_parallel: false,
+	depends: mavstream_plugin)
+
 mavgimbal_test = executable(
 	'mavgimbal_test',
 	files('mavgimbal_test.c'),
