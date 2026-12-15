@@ -54,6 +54,59 @@ current target:
 - Add support for MAVLink gimbal messages to `mavgimbal`; currently it uses
   vehicle attitude and a fixed camera-to-body mount rotation only.
 
+### Planned `mavsitljson` Element
+
+This element would assemble sensor data and estimates into ArduPilot's SITL
+JSON physics interface. It is not implemented. SITL treats position, velocity,
+and attitude as simulated vehicle state and derives simulated sensors from it;
+this is not equivalent to injecting the original physical sensors into EKF3.
+In particular, the basic JSON interface does not directly consume barometer
+pressure or magnetometer measurements.
+
+The following design targets the current ArduPilot JSON backend. Noise and
+bias risks are qualitative: EKF3 behavior depends on their magnitude, timing,
+sensor models, and configuration, and divergence is not inevitable.
+
+| MAVLink source message | MAVLink field | Transformation | SITL JSON field | SITL sensor(s) affected | Noise sensitivity | Bias sensitivity | Fallback if unavailable | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `HIGHRES_IMU` | `xgyro`, `ygyro`, `zgyro` | Use rad/s; rotate to vehicle FRD if needed. | `imu.gyro[0..2]` | Simulated gyro; EKF propagation | High: noise and timing jitter affect attitude. | High: bias integrates into attitude drift. | Brief age-limited hold, then stop normal output. | Required; `sensorfwsrc` can apply mounting rotation. |
+| `HIGHRES_IMU` | `xacc`, `yacc`, `zacc` | Use body-FRD specific force in m/s². | `imu.accel_body[0..2]` | Simulated accelerometer; EKF propagation | High: vibration and noise affect velocity. | High: bias and tilt errors cause drift. | Brief age-limited hold, then stop normal output. | Required; stationary level reading is approximately `[0,0,-9.81]`. Do not subtract gravity. |
+| `ATTITUDE_QUATERNION` | `q1..q4` | Validate and normalize body-FRD to earth-NED quaternion `[w,x,y,z]`. | `quaternion[0..3]` | Simulated magnetometer/compass; optionally GPS antenna-offset and GPS yaw, rangefinder geometry, and derived airspeed models. | Moderate to high: attitude jitter produces simulated sensor noise. | High: attitude bias affects the synthesized compass and any enabled attitude-dependent sensor models. | Another valid attitude source; otherwise briefly hold, then stop normal output. | SITL uses attitude to rotate its modelled earth magnetic field into the body frame; the compass driver can feed that reading to EKF3. This quaternion is simulated truth, not a direct EKF3 attitude measurement. `mavmadgwick` is an estimate based on the physical IMU and magnetometer, so the resulting simulated compass is not independent of those inputs. Quaternion or Euler `attitude` is required. |
+| `GLOBAL_POSITION_INT` | `lat`, `lon` | Divide by 10⁷ for degrees. | `latitude`, `longitude` | Simulated GPS position and modelled magnetic field location | High: jumps become simulated GPS jumps. | Moderate to high: bias shifts location; sudden changes are especially problematic. | Brief hold, or explicitly selected local-position mode; otherwise stop normal output. | Global mode also requires `altitude`. |
+| `GLOBAL_POSITION_INT` | `alt` | Divide mm by 1000; use only if valid and AMSL. | `altitude` | Simulated GPS altitude and barometer | High: noise affects both simulated sensors. | High: a common bias affects both. | Weather-referenced `pressure_alt` if its datum and quality are acceptable; otherwise an explicitly degraded configured or last-known altitude. | `geocluesrc` currently represents unknown altitude as zero and its datum needs verification. |
+| `HIGHRES_IMU` via `mavweather` | `pressure_alt` | Use metres as an alternative global altitude, or subtract a calibrated reference and negate for local down position. | `altitude` or `position[2]` | Simulated GPS altitude and barometer | High: pressure noise becomes motion in both simulated sensors. | High: weather/reference bias or changes shift altitude. | Valid GeoClue altitude, or configured origin plus relative barometric altitude; otherwise degraded. | Check the update flag. Standard-pressure fallback is not necessarily AMSL. |
+| `GLOBAL_POSITION_INT` | `vx`, `vy` | Divide cm/s by 100 for north/east m/s. | `velocity[0]`, `velocity[1]` | Simulated GPS velocity and other vehicle-state consumers | High: noisy speed/course causes fluctuations. | High: velocity bias conflicts with position and IMU propagation. | Filtered differences of timestamped positions; otherwise brief hold, then explicit degraded mode. | `geocluesrc` encodes unavailable horizontal velocity as zero, indistinguishable from stationary. |
+| `HIGHRES_IMU` or `GLOBAL_POSITION_INT` | `pressure_alt` or valid `alt` | Estimate filtered altitude rate and negate for down velocity. | `velocity[2]` | Simulated GPS vertical velocity | Very high: differentiation amplifies noise. | High: altitude drift and reference jumps produce velocity errors. | Brief hold, or zero only in an explicitly selected stationary/degraded mode. | `geocluesrc.vz` is always zero; combined IMU timestamps may not be pressure timestamps. |
+| `HIGHRES_IMU` | `xmag`, `ymag`, `zmag` | Use upstream in `mavmadgwick`, with calibration and declination. | None directly; indirect via `quaternion` | Modelled compass through vehicle attitude | Moderate to high: disturbances perturb yaw. | High: calibration and declination errors bias yaw. | IMU-only attitude with drifting yaw; mark degraded. | The JSON interface does not directly feed these physical measurements to the simulated compass. |
+| `HIGHRES_IMU` | `abs_pressure` | `mavweather` converts pressure using a reference to `pressure_alt`. | None directly; indirect via chosen altitude | Simulated barometer and GPS altitude | High when altitude is differentiated. | High: pressure/reference error changes altitude. | GeoClue altitude or explicit degraded fallback. | `diff_pressure` is not a ground-pressure offset. |
+| `HIGHRES_IMU` | `time_usec`, `fields_updated` | Validate timestamps and update flags; align samples to a consistent output timeline. | `timestamp` in seconds | All simulated sensors and their timing | High: jitter and clock mismatch make state inconsistent. | High: time offsets cause phase errors; drift accumulates. | Monotonic bridge clock with explicit receipt-time assumptions. | Do not mix boot, epoch, and GStreamer timestamps without conversion. GeoClue currently emits retrieval time, not necessarily fix time. |
+
+For local-position mode, convert latitude and longitude to `position[0..1]`
+in metres north/east of a configured origin; `position[2]` is origin altitude
+minus current altitude. In global mode, current ArduPilot versions accept
+`latitude`, `longitude`, and AMSL `altitude` together instead of `position`;
+configure SITL's start location consistently.
+
+Implementation should select source system/component IDs, cache individual
+fields with validity and measurement timestamps, and emit coherent snapshots
+at a configured rate. Start with a filtered barometric altitude and derivative
+for vertical velocity; consider gravity-compensated IMU fusion later. Bound
+sample ages, detect clock resets and weather-reference jumps, and expose
+healthy, degraded, and unavailable status outside the JSON payload. Do not
+silently substitute zeros for missing measurements. Normal output should wait
+for usable gyro, acceleration, attitude, horizontal position, and vertical
+estimates; stationary assumptions must be explicit degraded-mode choices.
+
+Send compact newline-terminated JSON over UDP. The backend normally receives
+binary servo packets on port 9002 and replies to their sender; real sensors
+that cannot be stepped by SITL generally need `"no_lockstep":true` on versions
+that support it. Preserve GeoClue fix validity and measurement timestamps and
+the pressure sensor's own timestamp before relying on derived velocities.
+Prevent weather-reference changes from becoming false vertical-speed spikes.
+See the [ArduPilot JSON interface documentation](https://ardupilot.org/dev/docs/sitl-with-JSON.html)
+and the [backend field definitions](https://github.com/ArduPilot/ardupilot/blob/master/libraries/SITL/SIM_JSON.h)
+for version-specific behavior.
+
 ## SensorFW Source
 
 `sensorfwsrc` uses the SensorFW system D-Bus service; it does not require the
