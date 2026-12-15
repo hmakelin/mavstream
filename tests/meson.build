@@ -21,6 +21,27 @@ mavmadgwick_test = executable(
 
 test('mavmadgwick', mavmadgwick_test, depends: mavstream_plugin, timeout: 30)
 
+mavweather_test = executable(
+	'mavweather_test',
+	files('mavweather_test.c', '../src/gstmavframeparser.c'),
+	dependencies: [gst_dep, gst_base_dep, gst_app_dep, gio_dep, math_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+test('mavweather', mavweather_test, depends: mavstream_plugin, timeout: 30)
+
+mavweatherclient_test = executable(
+	'mavweatherclient_test',
+	files('mavweatherclient_test.c', '../src/mavweatherclient.c'),
+	dependencies: [gio_dep, curl_dep, json_dep, math_dep],
+	include_directories: [test_include_dir],
+)
+
+test('mavweatherclient', mavweatherclient_test, timeout: 45, is_parallel: false)
+
 sensorfwsrc_test = executable(
 	'sensorfwsrc_test',
 	files('sensorfwsrc_test.c', '../src/gstmavframeparser.c'),

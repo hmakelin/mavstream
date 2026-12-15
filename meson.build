@@ -20,6 +20,8 @@ gst_video_dep = dependency('gstreamer-video-1.0', version: gst_req)
 opencv_dep = dependency('opencv4')
 math_dep = meson.get_compiler('c').find_library('m')
 gio_dep = dependency('gio-2.0')
+curl_dep = dependency('libcurl')
+json_dep = dependency('json-c')
 
 gst_plugin_dir = gst_dep.get_variable(
   pkgconfig: 'pluginsdir',

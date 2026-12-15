@@ -30,6 +30,7 @@ statistics, and a video virtual-gimbal element.
   MAVLink `GLOBAL_POSITION_INT` frames.
 - `mavmadgwick` estimates body-to-NED attitude from MAVLink `HIGHRES_IMU`
   frames and emits `ATTITUDE_QUATERNION` frames alongside its input.
+- `mavweather` adds weather-referenced pressure altitude to `HIGHRES_IMU`.
 
 The public frame contract is one complete, validated MAVLink frame per
 `application/x-mavlink` buffer. Frames parsed from a timestamped byte stream
@@ -52,23 +53,6 @@ current target:
   frames in `mavsink`.
 - Add support for MAVLink gimbal messages to `mavgimbal`; currently it uses
   vehicle attitude and a fixed camera-to-body mount rotation only.
-
-### Planned `mavweather` Element
-
-- Accept `GLOBAL_POSITION_INT` on a position sink pad for weather lookup
-  location, and `HIGHRES_IMU` on an IMU sink pad. Pass position through on a
-  separate source pad and emit IMU frames on another source pad.
-- Fetch local sea-level pressure asynchronously, cache it with location and
-  age limits, and support a configurable offline reference. Never block IMU
-  delivery on network requests; document stale data and failure behavior.
-- For fresh valid absolute-pressure samples, calculate weather-referenced
-  barometric altitude in metres, update `HIGHRES_IMU.pressure_alt` and its
-  update flag, and recalculate the frame checksum. Document the atmosphere
-  model, uncertainty, reference changes, and altitude datum. Do not silently
-  replace `GLOBAL_POSITION_INT.alt` or treat the estimate as exact MSL.
-- Define behavior for signed MAVLink frames: do not modify them without
-  re-signing with appropriate keys. Test cache expiry, movement, offline and
-  network failure, timestamps, flags, checksums, and concurrent inputs.
 
 ## SensorFW Source
 
@@ -155,6 +139,51 @@ buffer PTS uses pipeline running time. Old cached fixes may still be delivered.
 Invalid latitude or longitude is dropped. A bounded queue of 256 pending
 location notifications drops the oldest entry on overflow.
 
+## Weather Altitude Filter
+
+`mavweather` accepts MAVLink on `imu` and `position` sink pads. It passes
+position frames unchanged through `position_src` when linked and sends IMU
+frames through `imu_src`. Valid, unsigned `HIGHRES_IMU` frames with a fresh
+absolute-pressure update receive a calculated `pressure_alt` and its update
+flag; other frames pass through unchanged. Signed frames are not modified or
+re-signed. Input timestamps, system and component IDs, and sequence numbers
+are retained. The position source pad may be left unlinked.
+
+```sh
+gst-launch-1.0 mavweather name=weather \
+  sensorfwsrc sensors=accel,gyro,magnetometer,pressure ! queue ! weather.imu \
+  geocluesrc ! queue ! weather.position \
+  weather.imu_src ! mavsink transport=udp host=127.0.0.1 port=14550
+```
+
+The filter asynchronously requests Open-Meteo's current `pressure_msl` for the
+latest valid `GLOBAL_POSITION_INT` coordinates. The default request interval
+is 1800 seconds; `refresh-interval-s` can be set no lower than 60 seconds,
+including after failures or movement. `max-weather-age-s` defaults to 7200:
+weather observations, cached values, and the most recently received position
+must be within this age. Cached weather is also discarded for a position more
+than 50 km from its lookup location. Weather pressure comes from a model and
+is not necessarily a local station measurement.
+
+When weather or position is unavailable, the filter still calculates altitude
+using `fallback-pressure-hpa` (default 1013.25). The read-only
+`weather-available` property reports whether a fresh nearby weather value is
+currently usable. Weather availability is not encoded in MAVLink, so a
+downstream consumer cannot distinguish fallback from weather-based altitude
+from the frame alone. Setting `OPEN_METEO_API_KEY` selects Open-Meteo's
+commercial customer endpoint and supplies its API key; without it, the public
+endpoint is used, subject to Open-Meteo's usage terms. `api-url` optionally
+overrides the endpoint; when a key is set it is sent to that endpoint, so only
+configure a trusted HTTPS server. Do not put credentials in the URL.
+
+Altitude uses the standard-atmosphere pressure ratio formula. It is an
+approximate weather-referenced altitude, not a surveyed MSL altitude; the
+fallback is standard pressure altitude. Switching reference or updating weather
+can cause jumps, and the filter does not smooth them. It does not replace
+`GLOBAL_POSITION_INT.alt`. The existing SensorFW combined message timestamp
+can describe gyro rather than pressure, so do not assume it is a precise
+pressure-sample timestamp when differentiating altitude to obtain velocity.
+
 ## Madgwick Attitude Filter
 
 `mavmadgwick` passes every input frame through unchanged and appends a MAVLink 2
@@ -212,13 +241,15 @@ the triggering buffer's PTS, DTS, and duration.
 - A C toolchain
 - GStreamer 1.22+ development packages
 - GLib/GIO development packages
+- libcurl and json-c development packages
 - OpenCV 4 development packages
 
 On Debian or Ubuntu-like systems, that usually means packages similar to:
 
 ```sh
 sudo apt install build-essential meson ninja-build pkg-config \
-  libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libopencv-dev
+  libcurl4-openssl-dev libjson-c-dev libglib2.0-dev libgstreamer1.0-dev \
+  libgstreamer-plugins-base1.0-dev libopencv-dev
 ```
 
 ## Build
@@ -390,7 +421,8 @@ prerequisites:
 ```sh
 sudo apt install build-essential debhelper devscripts dpkg-dev meson ninja-build \
   pkg-config \
-  libglib2.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  libcurl4-openssl-dev libjson-c-dev libglib2.0-dev \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
   libopencv-dev
 ```
 

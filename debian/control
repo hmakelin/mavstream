@@ -6,7 +6,9 @@ Rules-Requires-Root: no
 Build-Depends:
  dbus-daemon,
  debhelper-compat (= 13),
+ libcurl4-openssl-dev,
  libglib2.0-dev,
+ libjson-c-dev,
  libgstreamer-plugins-base1.0-dev,
  libgstreamer1.0-dev,
  libopencv-dev,

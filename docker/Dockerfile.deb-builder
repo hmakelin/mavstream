@@ -14,10 +14,12 @@ RUN dpkg --add-architecture arm64 \
         meson \
         ninja-build \
         pkgconf \
+        libcurl4-openssl-dev \
         libglib2.0-dev \
         libglib2.0-dev:arm64 \
         libgstreamer1.0-dev \
         libgstreamer-plugins-base1.0-dev \
+        libjson-c-dev \
         libopencv-dev \
     && rm -rf /var/lib/apt/lists/*
 
