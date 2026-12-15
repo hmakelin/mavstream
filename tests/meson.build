@@ -288,3 +288,24 @@ test(
 	'mavstats',
 	mavstats_test,
 )
+
+mavsitlstate_test = executable(
+	'mavsitlstate_test',
+	files('mavsitlstate_test.c', '../src/mavsitlstate.c', '../src/gstmavframeparser.c'),
+	dependencies: [gst_dep, gst_base_dep, math_dep],
+	include_directories: [test_include_dir],
+)
+
+test('mavsitlstate', mavsitlstate_test)
+
+mavsitljson_test = executable(
+	'mavsitljson_test',
+	files('mavsitljson_test.c', '../src/gstmavframeparser.c'),
+	dependencies: [gst_dep, gst_base_dep, gst_app_dep, gio_dep, json_dep, math_dep],
+	include_directories: [test_include_dir],
+	c_args: [
+		'-DMAVSTREAM_PLUGIN_FILE="@0@"'.format(join_paths(mavstream_build_plugin_dir, 'libgstmavstream.so')),
+	],
+)
+
+test('mavsitljson', mavsitljson_test, depends: mavstream_plugin, timeout: 60)

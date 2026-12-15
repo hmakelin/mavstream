@@ -31,6 +31,8 @@ statistics, and a video virtual-gimbal element.
 - `mavmadgwick` estimates body-to-NED attitude from MAVLink `HIGHRES_IMU`
   frames and emits `ATTITUDE_QUATERNION` frames alongside its input.
 - `mavweather` adds weather-referenced pressure altitude to `HIGHRES_IMU`.
+- `mavsitljson` sends MAVLink-derived sensor state to ArduPilot's SITL JSON
+  physics interface over UDP.
 
 The public frame contract is one complete, validated MAVLink frame per
 `application/x-mavlink` buffer. Frames parsed from a timestamped byte stream
@@ -54,16 +56,16 @@ current target:
 - Add support for MAVLink gimbal messages to `mavgimbal`; currently it uses
   vehicle attitude and a fixed camera-to-body mount rotation only.
 
-### Planned `mavsitljson` Element
+## SITL JSON Sink
 
-This element would assemble sensor data and estimates into ArduPilot's SITL
-JSON physics interface. It is not implemented. SITL treats position, velocity,
+`mavsitljson` assembles sensor data and estimates into ArduPilot's SITL
+JSON physics interface. SITL treats position, velocity,
 and attitude as simulated vehicle state and derives simulated sensors from it;
 this is not equivalent to injecting the original physical sensors into EKF3.
 In particular, the basic JSON interface does not directly consume barometer
 pressure or magnetometer measurements.
 
-The following design targets the current ArduPilot JSON backend. Noise and
+The following mapping and proposed alternatives target the current ArduPilot JSON backend. Noise and
 bias risks are qualitative: EKF3 behavior depends on their magnitude, timing,
 sensor models, and configuration, and divergence is not inevitable.
 
@@ -81,28 +83,76 @@ sensor models, and configuration, and divergence is not inevitable.
 | `HIGHRES_IMU` | `abs_pressure` | `mavweather` converts pressure using a reference to `pressure_alt`. | None directly; indirect via chosen altitude | Simulated barometer and GPS altitude | High when altitude is differentiated. | High: pressure/reference error changes altitude. | GeoClue altitude or explicit degraded fallback. | `diff_pressure` is not a ground-pressure offset. |
 | `HIGHRES_IMU` | `time_usec`, `fields_updated` | Validate timestamps and update flags; align samples to a consistent output timeline. | `timestamp` in seconds | All simulated sensors and their timing | High: jitter and clock mismatch make state inconsistent. | High: time offsets cause phase errors; drift accumulates. | Monotonic bridge clock with explicit receipt-time assumptions. | Do not mix boot, epoch, and GStreamer timestamps without conversion. GeoClue currently emits retrieval time, not necessarily fix time. |
 
-For local-position mode, convert latitude and longitude to `position[0..1]`
-in metres north/east of a configured origin; `position[2]` is origin altitude
-minus current altitude. In global mode, current ArduPilot versions accept
-`latitude`, `longitude`, and AMSL `altitude` together instead of `position`;
-configure SITL's start location consistently.
+The current implementation uses global `latitude`, `longitude`, and `altitude`
+in metres, requiring an ArduPilot version that supports these fields; configure
+SITL's start location consistently. Local-position mode and accelerometer
+fusion for vertical velocity are not implemented.
 
-Implementation should select source system/component IDs, cache individual
-fields with validity and measurement timestamps, and emit coherent snapshots
-at a configured rate. Start with a filtered barometric altitude and derivative
-for vertical velocity; consider gravity-compensated IMU fusion later. Bound
-sample ages, detect clock resets and weather-reference jumps, and expose
-healthy, degraded, and unavailable status outside the JSON payload. Do not
-silently substitute zeros for missing measurements. Normal output should wait
-for usable gyro, acceleration, attitude, horizontal position, and vertical
-estimates; stationary assumptions must be explicit degraded-mode choices.
+The sink listens for SITL binary servo packets on UDP port 9002 and replies to
+the sender with compact, newline-framed JSON, at `output-rate-hz` (default 50).
+It sets `no_lockstep` to true. Only packets from `allowed-sitl-address` (numeric
+IP, default `127.0.0.1`) are accepted; this is not authentication. Configure
+`listen-address`, `port`, and `allowed-sitl-address` for the deployment. Bind
+to a trusted network and never use this experimental bridge for flight control.
 
-Send compact newline-terminated JSON over UDP. The backend normally receives
-binary servo packets on port 9002 and replies to their sender; real sensors
-that cannot be stepped by SITL generally need `"no_lockstep":true` on versions
-that support it. Preserve GeoClue fix validity and measurement timestamps and
-the pressure sensor's own timestamp before relying on derived velocities.
-Prevent weather-reference changes from becoming false vertical-speed spikes.
+The input is one `application/x-mavlink` stream carrying `HIGHRES_IMU`,
+`ATTITUDE_QUATERNION`, and `GLOBAL_POSITION_INT`. Configure their individual
+`input-imu-*`, `input-attitude-*`, and `input-position-*` source IDs when
+merging multiple vehicles. A zero system/component ID selects the first source;
+`input-imu-id=-1` selects the first IMU. CRCs are checked, but MAVLink signatures
+are not authenticated. The first matching source stays selected until reset.
+
+No altitude source is trusted by default. `trust-position-alt=true` asserts
+position altitude is valid AMSL; `trust-pressure-altitude=true` allows
+`HIGHRES_IMU.pressure_alt` as an AMSL approximation. The latter can be
+standard-pressure fallback, not weather-corrected altitude. If both are
+trusted and fresh, position altitude takes precedence. Similarly,
+`trust-horizontal-velocity=true` accepts the position message's north/east
+velocity; otherwise the sink estimates it from position changes and receipt
+times. GeoClue currently supplies neither fix validity nor fix measurement
+time in its MAVLink output, and its zero velocity/altitude can mean unknown.
+Only enable trust settings when the upstream source actually guarantees them.
+
+Vertical velocity is estimated by filtering successive altitudes. For pressure
+altitude, `trust-pressure-timestamp=true` additionally asserts that the IMU
+timestamp identifies the pressure sample. This is **not** generally true for
+the combined `sensorfwsrc` output. Position-altitude derivatives use receipt
+times; these do not recover GeoClue's original fix timestamps. Duplicate
+position timestamps do not refresh the cached fix; timestamp regressions and
+long gaps rebaseline the derivative. `max-age-ms` (default 1000),
+`velocity-filter-tau-s` (default 1), and `max-climb-mps` (default 10) bound
+freshness and reject implausible vertical slopes. Horizontal estimates above
+100 m/s are rejected. This does not reliably detect all weather-reference
+changes; they can create false vertical speeds. Preserve fix validity, pressure
+timestamps and reference-change metadata upstream before relying on these
+estimates for serious testing.
+
+The read-only `status` property is `waiting` when the required inputs or SITL
+peer are missing/stale, `healthy` when output uses available estimates, and
+`degraded` when `stationary-fallback=true` substitutes zero for a missing
+velocity or a UDP send fails. This status does not establish sensor accuracy or
+validate trusted assumptions. By default no stationary fallback is used, and
+JSON is withheld until all required state is available. Status is not sent to
+SITL. Source restart, stream discontinuity, segment/flush, and EOS clear state.
+
+For a stationary bench experiment, the following pipeline explicitly accepts
+weather-derived pressure altitude and permits zero-velocity fallback:
+
+```sh
+gst-launch-1.0 \
+  mavweather name=weather mavmux name=mux ! \
+    mavsitljson trust-pressure-altitude=true stationary-fallback=true \
+  geocluesrc ! tee name=fix \
+    fix. ! queue ! weather.position \
+    fix. ! queue ! mux.sink_1 \
+  sensorfwsrc sensors=accel,gyro,magnetometer,pressure ! queue ! weather.imu \
+  weather.imu_src ! mavmadgwick ! queue ! mux.sink_0
+```
+
+This is not a faithful moving-vehicle simulation: pressure timestamps are not
+trusted and vertical velocity can be reported as zero. Weather fallback may
+also give an inaccurate altitude. Configure GeoClue authorization, mounting,
+magnetic declination, source identities, and SITL home for the actual setup.
 See the [ArduPilot JSON interface documentation](https://ardupilot.org/dev/docs/sitl-with-JSON.html)
 and the [backend field definitions](https://github.com/ArduPilot/ardupilot/blob/master/libraries/SITL/SIM_JSON.h)
 for version-specific behavior.
